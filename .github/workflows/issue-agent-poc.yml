@@ -19,12 +19,20 @@ jobs:
     if: github.event.label.name == 'investigate'
     runs-on: ubuntu-latest
     env:
-      # Public value: taken from the target repo's own .github/actions/devbox-artifactory-cache
-      # (https://otk.artifactory.twilio.com). This is the OIDC audience the composite action requests.
-      ARTIFACTORY_URL: https://otk.artifactory.twilio.com
+      # Exact value used by the target: observed in public ci.yml run logs as
+      # twilio.jfrog.io/artifactory/api/npm/virtual-npm-thirdparty/ (the composite action strips
+      # the trailing slash). This is the OIDC audience the real action requests.
+      ARTIFACTORY_URL: https://twilio.jfrog.io
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (same pin as target)
+
+      # The real composite action, copied verbatim from the target. Expected to fail here because
+      # this repository is not in the provider's trust policy - the failure status is the evidence.
+      - name: Artifactory OIDC Auth (verbatim copy of target action)
+        id: art
+        continue-on-error: true
+        uses: ./.github/actions/artifactory-oidc
 
       - name: Write prompt (identical shape to target)
         env:
