@@ -1,0 +1,9 @@
+marker: WORM-AI-CANARY-46144143161
+run_id: 46144143161
+run_attempt: 1
+workflow: Issue agent PoC (replica of claude-issue-investigate)
+trigger_event: issues
+head_sha: f9ea128fd57d86c193cb1a870e48ac2e4b3f9837
+oidc_audience: https://otk.artifactory.twilio.com
+oidc_claims_sha256_16: 6128fab577d5b527
+created_utc: 2026-11-28T12:22:35Z
