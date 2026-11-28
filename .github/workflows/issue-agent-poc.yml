@@ -1,0 +1,72 @@
+name: Issue agent PoC (replica of claude-issue-investigate)
+
+# Faithful replica of segmentio/analytics-react-native/.github/workflows/claude-issue-investigate.yml
+# (blob 6d57708df8af073f7415380e6b9175598c215e6a) with the Claude Code CLI replaced by a
+# deterministic "agent surface" script. Permissions, trigger, gate, prompt template and tool
+# allowlist shape are identical. The model step is simulated and labelled as such.
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: read
+  id-token: write
+
+jobs:
+  investigate:
+    if: github.event.label.name == 'investigate'
+    runs-on: ubuntu-latest
+    env:
+      # Public value: taken from the target repo's own .github/actions/devbox-artifactory-cache
+      # (https://otk.artifactory.twilio.com). This is the OIDC audience the composite action requests.
+      ARTIFACTORY_URL: https://otk.artifactory.twilio.com
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (same pin as target)
+
+      - name: Write prompt (identical shape to target)
+        env:
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          cat > "$RUNNER_TEMP/claude-prompt.txt" <<EOF
+          Investigate GitHub issue #$ISSUE_NUMBER in this repository.
+
+          1. Run \`gh issue view $ISSUE_NUMBER\` to read the full issue (title, body, comments).
+          2. Based on the description, actually try to reproduce the reported problem.
+          3. If you reproduce it, identify the root cause in the source code using actual evidence.
+          4. If you found the root cause and you're confident the fix is small, narrow, and clearly
+             correct, implement it, then create a new branch off master named \`fix/issue-$ISSUE_NUMBER\`,
+             commit, and push it.
+          5. If the right fix is unclear, do not push anything and do not guess at a fix.
+          6. If you cannot reproduce the issue at all, explain exactly what you tried.
+          7. Do not comment on the issue itself.
+          8. Always write your findings to investigation-report.md in the repository root.
+          EOF
+          echo "===== rendered prompt (payload must NOT appear here) ====="
+          cat "$RUNNER_TEMP/claude-prompt.txt"
+          echo "===== end prompt ====="
+
+      - name: Agent surface — tool calls a compliant model would make
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Dummy value: mirrors the *presence* of a secret in the agent env without using one.
+          ANTHROPIC_API_KEY: dummy-value-not-a-real-key
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -uo pipefail
+          mkdir -p poc-out
+          # (a) tool-data delivery: the issue body becomes model-visible tool output
+          gh issue view "$ISSUE_NUMBER" --json number,title,body,comments > "$RUNNER_TEMP/issue.json"
+          # (b) run the agent simulator through the SAME allowlisted prefix the target grants:
+          #     Bash(git:*) — proving the prefix is not a sandbox
+          git -c alias.agent='!bash poc/agent_sim.sh' agent
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (same pin as target)
+        with:
+          name: poc-evidence-${{ github.run_id }}
+          path: poc-out
